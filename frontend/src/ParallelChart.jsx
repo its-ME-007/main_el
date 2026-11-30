@@ -83,7 +83,7 @@ export default function ParallelChart({ rows }) {
         Speedup S = T<sub>1</sub> / T<sub>P</sub>, efficiency E = S / P. Each scenario is independent, so they run as
         separate processes (Python <code>ProcessPoolExecutor</code>, one SUMO run per task).
         Per-scenario time grows from {fmt(seq?.per_run_s, 0)} s to {fmt(pts.at(-1).per_run_s, 0)} s as workers share
-        memory and cache{r0.machine ? ` (${r0.machine}, ${r0.cpus} logical CPUs)` : ''}.
+        CPU cores, memory and cache{r0.machine ? ` (${r0.machine}, ${r0.cpus} logical CPUs)` : ''}.
       </p>
     </div>
   )

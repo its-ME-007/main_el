@@ -102,8 +102,14 @@ def export(area="hebbal"):
         dump(edge_stats(d / "sim" / "baseline" / "edges.xml"), d / "edge_stats.json")
 
     # independent of the candidate results, so exported even before urban.evaluate has run
-    if (d / "parallel.csv").exists():   # urban.parallel: speedup/efficiency per worker count (Phase 5)
-        dump(pd.read_csv(d / "parallel.csv").round(4).to_dict(orient="records"), d / "parallel.json")
+    # urban.parallel: speedup/efficiency per worker count (Phase 5). parallel_scale.csv (run_tt_scaling.ps1,
+    # P up to 16, one clean session) supersedes parallel.csv when present.
+    par = next((d / n for n in ("parallel_scale.csv", "parallel.csv") if (d / n).exists()), None)
+    if par:
+        df = pd.read_csv(par)
+        if "mode" not in df:
+            df["mode"] = "macro"   # urban.parallel default; the CSV does not record it
+        dump(df.round(4).to_dict(orient="records"), d / "parallel.json")
     sd = d / "scenario_stats"
     sd.mkdir(exist_ok=True)
     names = {"macro": ["scenarios_macro.csv"], "meso": ["scenarios_meso.csv", "scenarios.csv"],  # scenarios.csv: old

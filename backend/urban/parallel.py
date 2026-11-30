@@ -7,7 +7,8 @@ restart; an unfinished round is wiped and timed again from scratch.
 Macro: full hour, ~2 min per scenario. MODE=meso: DURATION defaults to 900 s (39 s per run).
 Writes data/<area>/parallel.csv.
 
-Usage: uv run python -m urban.parallel [area] [--n N] [--workers 2,4]   (default: hebbal, N=16, P=1,2,4)
+Usage: uv run python -m urban.parallel [area] [--n N] [--workers 2,4] [--tag _x]   (default: hebbal, N=16, P=1,2,4)
+--tag keeps a separate run: sim/bench<tag>/ and parallel<tag>.csv (e.g. the worker-scaling run, run_tt_scaling.ps1).
 """
 import json
 import os
@@ -25,12 +26,12 @@ from urban.evaluate import sweep, setup  # noqa: E402
 COMPARE = ["cand", "arrived", "teleports", "mean_time_loss", "box_waiting", "cand_vph", "score"]
 
 
-def bench(area="hebbal", n=16, workers=(2, 4)):
+def bench(area="hebbal", n=16, workers=(2, 4), tag=""):
     env = setup(area)
     d, rows = env[0], env[4].head(n)
     rows_out, ref = [], None
     for p in (1, *workers):
-        root = d / "sim" / "bench" / f"p{p}"
+        root = d / "sim" / f"bench{tag}" / f"p{p}"
         done, cmp = root / "round.json", root / "compare.csv"
         if done.exists() and cmp.exists() and json.loads(done.read_text())["n"] == n:
             r = json.loads(done.read_text())   # finished in an earlier run: reuse its timing
@@ -56,7 +57,7 @@ def bench(area="hebbal", n=16, workers=(2, 4)):
     out["speedup"] = ts / out.wall_s
     out["efficiency"] = out.speedup / out.workers
     out["throughput_per_min"] = 60 * out.scenarios / out.wall_s
-    out.to_csv(d / "parallel.csv", index=False)
+    out.to_csv(d / f"parallel{tag}.csv", index=False)
     return out
 
 
@@ -64,7 +65,8 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     opt = lambda k, dflt: args[args.index(k) + 1] if k in args else dflt
     area = next((a for a in args if a in AREAS), "hebbal")
-    res = bench(area, int(opt("--n", 16)), tuple(int(x) for x in opt("--workers", "2,4").split(",")))
+    res = bench(area, int(opt("--n", 16)), tuple(int(x) for x in opt("--workers", "2,4").split(",")),
+                opt("--tag", ""))
     print("\n" + res.round(2).to_string(index=False))
     assert res.identical.all(), "parallel results differ from sequential"
     assert (res.speedup.iloc[1:] > 1).all(), "parallel was not faster than sequential"
