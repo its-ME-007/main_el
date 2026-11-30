@@ -1,7 +1,7 @@
 // Three.js city. Kept outside React: React owns the panels, this class owns the GPU objects.
 // World axes: x = east (m), y = up (m), z = south (m), origin at the study-box centre.
 import * as THREE from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { MapControls } from 'three/examples/jsm/controls/MapControls.js'
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { Traffic } from './traffic.js'
@@ -232,7 +232,10 @@ export class CityScene {
     this.scene.fog = new THREE.Fog(BG, 2200, 6000)
     this.camera = new THREE.PerspectiveCamera(42, 1, 5, 20000)
     this.camera.position.set(450, 1900, 1150)
-    this.controls = new OrbitControls(this.camera, r.domElement)
+    // map-style: left-drag / one finger pans over the ground, right-drag / two fingers rotate, wheel zooms, arrow keys pan
+    this.controls = new MapControls(this.camera, r.domElement)
+    this.controls.listenToKeyEvents(window)
+    this.controls.keyPanSpeed = 25
     this.controls.enableDamping = true
     this.controls.dampingFactor = 0.08
     this.controls.maxPolarAngle = Math.PI * 0.46
@@ -270,6 +273,12 @@ export class CityScene {
       if (this.onTrafficTick && now - (this._tick || 0) > 150) { this._tick = now; this.onTrafficTick(this.traffic) }
     }
     this.controls.update()
+    // keep the pivot over the study area (plus the padded road ring), moving the camera with it
+    if (this.panLimit) {
+      const tg = this.controls.target, [lx, lz] = this.panLimit
+      const dx = THREE.MathUtils.clamp(tg.x, -lx, lx) - tg.x, dz = THREE.MathUtils.clamp(tg.z, -lz, lz) - tg.z
+      if (dx || dz) { tg.x += dx; tg.z += dz; this.camera.position.x += dx; this.camera.position.z += dz }
+    }
     this._tween?.()
     if (this.halo?.visible) this.halo.material.opacity = 0.55 + 0.35 * Math.sin(t * 3)
     if (this.hoverHalo?.visible) this.hoverHalo.material.opacity = 0.35 + 0.25 * Math.sin(t * 6)
@@ -344,6 +353,7 @@ export class CityScene {
     g.position.y = -0.3
     this.world.add(g)
     const [x0, z0] = proj([bbox[0], bbox[1]]), [x1, z1] = proj([bbox[2], bbox[3]])
+    this.panLimit = [0.75 * Math.abs(x1 - x0), 0.75 * Math.abs(z0 - z1)]   // half box + 50 %
     // slightly lighter ground under the study box
     const pad = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z0 - z1).rotateX(-Math.PI / 2),
                                new THREE.MeshLambertMaterial({ color: '#18202c' }))
@@ -611,21 +621,21 @@ export class CityScene {
 
   // per-candidate look from the selection and hover state
   _restyle() {
-    const sel = this._selKey, hov = this._hoverKey
+    const sel = this._selKey, hov = this._hoverKey, set = this._setKeys
     for (const [k, c] of this.candidates) {
       // fade the others hard when one is selected, so their colour is not mistaken for the traffic change on roads;
-      // a hovered candidate always lights up, even while faded
-      const dim = sel && k !== sel && k !== hov
+      // a hovered candidate always lights up, even while faded; a road set dims everything outside it
+      const dim = (sel && k !== sel && k !== hov) || (set && !set.has(k) && k !== hov)
       // hovering with nothing selected: a spotlight, the others step back
       const back = !sel && hov && k !== hov
       c.mesh.material.opacity = dim ? 0.15 : back ? 0.35 : 1
       c.glow.visible = !dim && !back
-      c.glow.material.opacity = k === hov ? 0.7 : 0.22
+      c.glow.material.opacity = k === hov || set?.has(k) ? 0.7 : 0.22
       c.lift = k === hov ? 2.5 : 0   // animated in _frame; small, so the pointer stays on it
       if (c.deck) c.deck.userData.mat.emissive.copy(k === hov ? c.mesh.material.color : BLACK).multiplyScalar(k === hov ? 0.45 : 0)
       c.mesh.renderOrder = k === sel ? 12 : k === hov ? 11 : 10
       // ~30 bridges overlap at a few seed junctions: with a selection, show only its deck (and the hovered one)
-      if (c.deck) c.deck.visible = !sel || k === sel || k === hov
+      if (c.deck) c.deck.visible = (!sel || k === sel || k === hov) && (!set || set.has(k) || k === hov)
     }
   }
 
@@ -673,14 +683,29 @@ export class CityScene {
     ;[c.pts[0], c.pts[c.pts.length - 1]].forEach((p, i) => this.ends[i].position.set(p[0], 3, p[1]))
   }
 
+  // a set of roads built together: highlight all of them (null clears) and frame them from above
+  setSet(keys) {
+    const cs = (keys || []).map(k => this.candidates.get(k)).filter(Boolean)
+    this._setKeys = cs.length ? new Set(keys) : null
+    this._restyle()
+    if (!cs.length) return
+    const box = new THREE.Box3()
+    cs.forEach(c => c.pts.forEach(p => box.expandByPoint(new THREE.Vector3(p[0], 0, p[1]))))
+    const t1 = box.getCenter(new THREE.Vector3()), r = Math.max(250, box.getSize(new THREE.Vector3()).length())
+    this._fly(t1, t1.clone().add(new THREE.Vector3(0.3 * r, 1.1 * r, 0.75 * r)))
+  }
+
   focus(key) {
     const c = this.candidates.get(key)
     if (!c) return
-    const t0 = this.controls.target.clone(), p0 = this.camera.position.clone()
     // aim a little left of the candidate so the detail card (bottom-left) does not cover it
     // bridges: a low, oblique view so the deck, ramps and piers read as 3D; flat roads: the usual top-down view
     const t1 = c.center.clone().add(c.bridge ? new THREE.Vector3(-40, 0, 20) : new THREE.Vector3(-120, 0, 60))
-    const p1 = t1.clone().add(c.bridge ? new THREE.Vector3(160, 110, 230) : new THREE.Vector3(200, 620, 420))
+    this._fly(t1, t1.clone().add(c.bridge ? new THREE.Vector3(160, 110, 230) : new THREE.Vector3(200, 620, 420)))
+  }
+
+  _fly(t1, p1) {
+    const t0 = this.controls.target.clone(), p0 = this.camera.position.clone()
     const start = performance.now()
     this._tween = () => {
       const k = Math.min(1, (performance.now() - start) / 1000), e = 1 - Math.pow(1 - k, 3)

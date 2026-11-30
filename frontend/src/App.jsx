@@ -5,6 +5,7 @@ import ResultsChart from './ResultsChart.jsx'
 import ParallelChart from './ParallelChart.jsx'
 import RunPanel from './RunPanel.jsx'
 import TrafficPanel from './TrafficPanel.jsx'
+import RoadSets from './RoadSets.jsx'
 import { CHANGE_LEGEND, NO_TRAFFIC, SCORE_LEGEND, SPEED_LEGEND, changeColor, cssGradient, scoreColor, speedColor } from './colors.js'
 
 // Defaults = WEIGHTS in backend/urban/evaluate.py, so the default ranking equals the backend's.
@@ -56,6 +57,7 @@ export default function App() {
   const [areas, setAreas] = useState({})   // data/areas.json: the study areas the switcher offers
   const [res, setRes] = useState(null)   // which results rank the list: 'macro' (fast screen) | 'micro' (validated)
   const [w, setW] = useState(DEFAULT_W)
+  const [roadSet, setRoadSet] = useState(null)   // name of the highlighted road set, e.g. 'c09+c16'
 
   const byKey = useMemo(() => new Map((data?.selected || []).map(c => [c.key, c])), [data])
   const sel = selKey ? byKey.get(selKey) : null
@@ -107,7 +109,7 @@ export default function App() {
       if (hit) setSelKey(hit.key)
       if (['after', 'change'].includes(q.get('view')) || (q.get('view') === 'live' && d.live)) setMode(q.get('view'))
       if (q.get('sim') === 'micro') setSimPref('micro')
-      if (['chart', 'parallel', 'run'].includes(q.get('tab'))) setTab(q.get('tab'))
+      if (['chart', 'sets', 'parallel', 'run'].includes(q.get('tab'))) setTab(q.get('tab'))
       if (['macro', 'micro'].includes(q.get('res'))) setRes(q.get('res'))
       if (q.get('view') === 'after') setMixVal(1)
     }).catch(e => setError(String(e.message || e)))
@@ -123,6 +125,15 @@ export default function App() {
   useEffect(() => {
     for (const [k, v] of Object.entries(layers)) k === 'flow' ? sceneRef.current?.setFlow(v) : sceneRef.current?.setLayerVisible(k, v)
   }, [layers, data])
+
+  // road set: 'c09+c16' -> candidate keys through the run number
+  const candName = c => `c${String(c.meso?.cand ?? c.micro?.cand).padStart(2, '0')}`
+  useEffect(() => {
+    if (!data) return
+    const keys = roadSet && roadSet.split('+').map(n => data.selected.find(c => candName(c) === n)?.key).filter(Boolean)
+    sceneRef.current?.setSet(keys)
+  }, [roadSet, data])
+  const pickSet = n => { setSelKey(null); setRoad(null); setRoadSet(s => s === n ? null : n) }
 
   useEffect(() => {
     sceneRef.current?.setSelected(selKey)
@@ -178,7 +189,7 @@ export default function App() {
     : mixVal > 0.02 && mixVal < 0.98 && mode !== 'change' ? `Blend: ${Math.round(mixVal * 100)} % of the way to ${label(sel)} (${simName})`
     : mode === 'baseline' ? `Before: baseline (${simName})` : mode === 'after' ? `After: with ${label(sel)} (${simName})` : `Change with ${label(sel)} (${simName})`
   const chartRows = ranked.map(c => ({ key: c.key, name: short(c), score: c.score, vph: c.rec.cand_vph, dT: c.rec.dT, micro: resMode === 'micro' }))
-  const select = k => { setSelKey(k); setRoad(null) }
+  const select = k => { setSelKey(k); setRoad(null); setRoadSet(null) }
   // list rows and chart dots light up the road on the map, with a floating label
   const hoverCand = k => {
     const c = k && rankOf.get(k)
@@ -242,11 +253,14 @@ export default function App() {
           <div className="tabs">
             <button className={tab === 'ranking' ? 'on' : ''} onClick={() => setTab('ranking')}>Ranking</button>
             <button className={tab === 'chart' ? 'on' : ''} onClick={() => setTab('chart')}>Chart</button>
+            {data.combos && <button className={tab === 'sets' ? 'on' : ''} onClick={() => setTab('sets')}>Road sets</button>}
             <button className={tab === 'parallel' ? 'on' : ''} onClick={() => setTab('parallel')}>Parallel</button>
             <button className={tab === 'run' ? 'on' : ''} onClick={() => setTab('run')}>Run</button>
           </div>
           {tab === 'parallel' && <ParallelChart rows={data.parallel} />}
           {tab === 'run' && <RunPanel />}
+          {tab === 'sets' && data.combos && <RoadSets combos={data.combos} selected={roadSet} onPick={pickSet}
+            singles={data.selected.map(c => ({ name: candName(c), seed: c.noise?.[0] }))} />}
           {tab === 'chart' && <ResultsChart rows={chartRows} selKey={selKey} onSelect={select} onHover={hoverCand} />}
           {tab === 'ranking' && <>
             <p className="muted small rank-note">{resMode === 'micro'
@@ -312,6 +326,7 @@ export default function App() {
             </div>
           )}
           <p className="muted small">{sel || mode === 'live' ? viewLabel : 'Select a candidate road to compare before and after.'}</p>
+          <p className="muted small">Map: drag to move, right-drag to rotate, scroll to zoom, arrow keys pan.</p>
           {cmp?.missing && <p className="error small">No per-road stats for this run. Re-run the export.</p>}
           <Legend {...legend} />
           {layers.candidates && <Legend {...SCORE_LEGEND} />}

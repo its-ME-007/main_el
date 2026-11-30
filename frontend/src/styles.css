@@ -257,3 +257,12 @@ details[open] > summary h2::before { transform: rotate(90deg); }
 .area-switch .seg { flex: 1; }
 .area-switch .seg button { flex: 1 1 auto; white-space: nowrap; padding: 6px 10px; }
 .area-switch button:disabled { cursor: default; opacity: 1; }
+
+/* road sets (RoadSets.jsx) */
+.set-card { padding: 8px 10px; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; display: grid; gap: 4px; }
+.set-card:hover, .set-steps tr:hover { background: rgba(255, 255, 255, 0.05); }
+.set-card.active, .set-steps tr.active { background: rgba(110, 168, 255, 0.16); }
+.set-card .row { display: flex; justify-content: space-between; align-items: center; }
+.set-steps { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.set-steps th, .set-steps td { text-align: left; padding: 4px; border-bottom: 1px solid var(--line); }
+.set-steps tbody tr { cursor: pointer; }

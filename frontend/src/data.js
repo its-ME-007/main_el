@@ -1,12 +1,14 @@
 // Loads the backend exports (RESPONSIBILITIES.md interface contract). All geometry is WGS84.
 // The study area is Hebbal; ?area=<name> loads another exported area (data/areas.json lists them with their boxes).
 export const AREA = new URLSearchParams(location.search).get('area') || 'hebbal'
-export const AREA_NAMES = { hebbal: 'Hebbal', koramangala: 'Koramangala', baiyappanahalli: 'Baiyappanahalli – Benniganahalli' }
+export const AREA_NAMES = { hebbal: 'Hebbal', koramangala: 'Koramangala', baiyappanahalli: 'Baiyappanahalli – Benniganahalli',
+  hebbal_tt: 'Hebbal (TomTom speeds)', baiyappanahalli_tt: 'Baiyappanahalli – Benniganahalli (TomTom speeds)' }
 export const areaName = a => AREA_NAMES[a] || a
 // Fallback study boxes (west, south, east, north), same as AREAS in backend/urban/data.py
 const BBOXES = { hebbal: [77.5890, 13.0290, 77.6050, 13.0430], baiyappanahalli: [77.6500, 12.9850, 77.6720, 13.0030] }
 // short names for the area switcher
-export const AREA_SHORT = { hebbal: 'Hebbal', baiyappanahalli: 'Baiyappanahalli', koramangala: 'Koramangala' }
+export const AREA_SHORT = { hebbal: 'Hebbal', baiyappanahalli: 'Baiyappanahalli', koramangala: 'Koramangala',
+  hebbal_tt: 'Hebbal · real speeds', baiyappanahalli_tt: 'Baiyappanahalli · real speeds' }
 // every exported area (data/areas.json), for the switcher; loaded on its own so it works even if one area fails
 export const loadAreas = () => fetch('/data/areas.json').then(r => r.ok ? r.json() : {}).catch(() => ({}))
 
@@ -32,7 +34,7 @@ export async function loadAll() {
   const bbox = areas[AREA]?.bbox || BBOXES[AREA]
   if (!bbox) throw new Error(`area "${AREA}" has not been exported yet`)
   const empty = { type: 'FeatureCollection', features: [] }
-  const [roads, buildings, zones, construction, candidates, edgeStats, scenarios, live, noise, parallel, traffic] = await Promise.all([
+  const [roads, buildings, zones, construction, candidates, edgeStats, scenarios, live, noise, parallel, traffic, combos] = await Promise.all([
     getJSON('roads.geojson'),
     getJSON('buildings.geojson'),
     // zones = obstacles + kind (water/park/institutional); older exports only have obstacles.geojson
@@ -49,6 +51,8 @@ export async function loadAll() {
     optional(getJSON('parallel.json'), null),
     // vehicle trajectories for the animation (urban.fcd): the list only; runs load on demand
     optional(getJSON('traffic.json'), null),
+    // sets of roads built together (urban.combos)
+    optional(getJSON('combos.json'), null),
   ])
 
   // Join scenario results to candidate geometry through (u, v), as the contract prefers.
@@ -74,7 +78,7 @@ export async function loadAll() {
     })
   const others = candidates.features.filter(f => f.properties.status !== 'selected')
 
-  return { areas, bbox, roads, buildings, zones, construction, edgeStats, selected, others, live, noise, parallel, screen, traffic,
+  return { areas, bbox, roads, buildings, zones, construction, edgeStats, selected, others, live, noise, parallel, screen, traffic, combos,
            baseline: scenarios.baseline || {}, hasMicro: micro.size > 0, hasSim: Object.keys(edgeStats).length > 0 }
 }
 
